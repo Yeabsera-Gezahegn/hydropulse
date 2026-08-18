@@ -443,7 +443,7 @@ selected_risk = st.sidebar.multiselect(
 
 # Rainfall slider default: use the augmented live value when > 0, otherwise
 # fall back to the location-seeded estimate.  The user can always override.
-live_precip = weather["precipitation_mm_hr"]
+live_precip = weather.get("precipitation_mm_hr")
 if live_precip is not None and live_precip > 0.0:
     default_rainfall = float(round(min(live_precip, 50.0), 1))
 else:
@@ -474,7 +474,7 @@ forecast_horizon = st.sidebar.slider(
 )
 
 # Show a note when live precip is 0 so users understand the slider is the source.
-if weather["live"] and (live_precip is None or live_precip == 0.0):
+if weather.get("live") and (live_precip is None or live_precip == 0.0):
     st.sidebar.info(
         "☁️ No active precipitation detected at this location right now. "
         "The **Rainfall Rate** slider acts as a scenario override for runoff modelling."
@@ -504,7 +504,7 @@ forecast_df = generate_forecast_data(
     rainfall_rate=rainfall_rate,
     slope_pct=slope_gradient_pct,
     seed=rng_seed,
-    live_hourly_precip=weather["hourly_precipitation"],
+    live_hourly_precip=weather.get("hourly_precipitation", [0.0] * 72),
 )
 
 active_risk_filter = selected_risk if selected_risk else RISK_LEVELS
@@ -518,7 +518,7 @@ spatial_filtered   = spatial_full[spatial_full["risk_level"].isin(active_risk_fi
 st.title("🌊 HydroPulse")
 st.subheader("Real-Time Flood & Risk Monitoring Dashboard")
 
-if weather["live"]:
+if weather.get("live"):
     st.markdown(
         "🟢 **Live Weather Feed (Open-Meteo API)** &nbsp;|&nbsp; "
         f"Monitoring **{selected_city_name}, {selected_country}** "
@@ -536,26 +536,31 @@ else:
 # Top metric row
 metric_cols = st.columns(7)
 
-obs_label = "Live observed" if weather["live"] else "Offline"
+obs_label = "Live observed" if weather.get("live") else "Offline"
+
+precip_val = weather.get("precipitation_mm_hr")
+temp_val   = weather.get("temperature_c")
+hum_val    = weather.get("humidity_pct")
+wind_val   = weather.get("wind_speed_kmh")
 
 metric_cols[0].metric(
     "☔ Precipitation",
-    f"{live_precip:.2f} mm/hr" if live_precip is not None else "N/A",
+    f"{precip_val:.2f} mm/hr" if precip_val is not None else "N/A",
     obs_label,
 )
 metric_cols[1].metric(
     "🌡️ Temperature",
-    f"{weather['temperature_c']:.1f} °C" if weather["temperature_c"] is not None else "N/A",
+    f"{temp_val:.1f} °C" if temp_val is not None else "N/A",
     obs_label,
 )
 metric_cols[2].metric(
     "💧 Humidity",
-    f"{weather['humidity_pct']:.1f}%" if weather["humidity_pct"] is not None else "N/A",
+    f"{hum_val:.1f}%" if hum_val is not None else "N/A",
     obs_label,
 )
 metric_cols[3].metric(
     "🌬️ Wind Speed",
-    f"{weather['wind_speed_kmh']:.1f} km/h" if weather["wind_speed_kmh"] is not None else "N/A",
+    f"{wind_val:.1f} km/h" if wind_val is not None else "N/A",
     obs_label,
 )
 metric_cols[4].metric("💧 Water Level",       f"{water_level:.2f} m",      "Localized estimate")
@@ -626,7 +631,7 @@ with col_map:
 
 with col_charts:
     st.subheader("Hydrograph & Risk Analytics")
-    source_label = "72-hr Open-Meteo forecast" if weather["live"] else "Location-seeded model"
+    source_label = "72-hr Open-Meteo forecast" if weather.get("live") else "Location-seeded model"
     st.markdown(f"**Water Discharge vs. Rainfall Forecast** — *{source_label}*")
     st.plotly_chart(build_dual_axis_hydrograph(forecast_df), use_container_width=True)
 
