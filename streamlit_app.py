@@ -63,63 +63,52 @@ def fetch_live_weather(lat: float, lon: float) -> dict:
         "&forecast_days=3"
         "&timezone=auto"
     )
-    try:
-        resp = requests.get(url, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
+    resp = requests.get(url, timeout=5)
+    resp.raise_for_status()
+    data = resp.json()
 
-        current = data.get("current", {})
-        hourly  = data.get("hourly",  {})
+    current = data.get("current", {})
+    hourly  = data.get("hourly",  {})
 
-        def _f(v):
-            """Coerce a possibly-None API value to float."""
-            return float(v) if v is not None else 0.0
+    def _f(v):
+        """Coerce a possibly-None API value to float."""
+        return float(v) if v is not None else 0.0
 
-        # Instantaneous current values
-        precip_now   = _f(current.get("precipitation"))
-        rain_now     = _f(current.get("rain"))
-        showers_now  = _f(current.get("showers"))
-        current_total = precip_now + rain_now + showers_now
+    # Instantaneous current values
+    precip_now   = _f(current.get("precipitation"))
+    rain_now     = _f(current.get("rain"))
+    showers_now  = _f(current.get("showers"))
+    current_total = precip_now + rain_now + showers_now
 
-        # Build the 72-hour combined array (precipitation + rain fields)
-        hourly_precip_raw = hourly.get("precipitation", [])
-        hourly_rain_raw   = hourly.get("rain",          [])
-        n = max(len(hourly_precip_raw), len(hourly_rain_raw))
-        hourly_combined: list[float] = []
-        for i in range(n):
-            p = _f(hourly_precip_raw[i]) if i < len(hourly_precip_raw) else 0.0
-            r = _f(hourly_rain_raw[i])   if i < len(hourly_rain_raw)   else 0.0
-            hourly_combined.append(p + r)
+    # Build the 72-hour combined array (precipitation + rain fields)
+    hourly_precip_raw = hourly.get("precipitation", [])
+    hourly_rain_raw   = hourly.get("rain",          [])
+    n = max(len(hourly_precip_raw), len(hourly_rain_raw))
+    hourly_combined: list[float] = []
+    for i in range(n):
+        p = _f(hourly_precip_raw[i]) if i < len(hourly_precip_raw) else 0.0
+        r = _f(hourly_rain_raw[i])   if i < len(hourly_rain_raw)   else 0.0
+        hourly_combined.append(p + r)
 
-        # Pad / truncate to exactly 72 values
-        if len(hourly_combined) >= 72:
-            hourly_combined = hourly_combined[:72]
-        else:
-            hourly_combined += [0.0] * (72 - len(hourly_combined))
+    # Pad / truncate to exactly 72 values
+    if len(hourly_combined) >= 72:
+        hourly_combined = hourly_combined[:72]
+    else:
+        hourly_combined += [0.0] * (72 - len(hourly_combined))
 
-        # Augment: if the instantaneous snapshot is 0, use the max over the
-        # first 6 hourly slots so dry-hour zeros don't mislead the slider.
-        near_term_max = max(hourly_combined[:6]) if hourly_combined else 0.0
-        observed_precip = max(current_total, near_term_max)
+    # Augment: if the instantaneous snapshot is 0, use the max over the
+    # first 6 hourly slots so dry-hour zeros don't mislead the slider.
+    near_term_max = max(hourly_combined[:6]) if hourly_combined else 0.0
+    observed_precip = max(current_total, near_term_max)
 
-        return {
-            "precipitation_mm_hr":  round(observed_precip, 2),
-            "temperature_c":        round(_f(current.get("temperature_2m")),       1),
-            "humidity_pct":         round(_f(current.get("relative_humidity_2m")), 1),
-            "wind_speed_kmh":       round(_f(current.get("wind_speed_10m")),        1),
-            "hourly_precipitation": hourly_combined,
-            "live": True,
-        }
-
-    except Exception:
-        return {
-            "precipitation_mm_hr":  None,
-            "temperature_c":        None,
-            "humidity_pct":         None,
-            "wind_speed_kmh":       None,
-            "hourly_precipitation": [0.0] * 72,
-            "live": False,
-        }
+    return {
+        "precipitation_mm_hr":  round(observed_precip, 2),
+        "temperature_c":        round(_f(current.get("temperature_2m")),       1),
+        "humidity_pct":         round(_f(current.get("relative_humidity_2m")), 1),
+        "wind_speed_kmh":       round(_f(current.get("wind_speed_10m")),        1),
+        "hourly_precipitation": hourly_combined,
+        "live": True,
+    }
 
 
 # ── Static data loaders ───────────────────────────────────────────────────────
@@ -432,7 +421,17 @@ else:
     map_latitude       = st.sidebar.number_input("Latitude",  value=6.50,  format="%.4f")
     map_longitude      = st.sidebar.number_input("Longitude", value=38.00, format="%.4f")
 
-weather = fetch_live_weather(map_latitude, map_longitude)
+try:
+    weather = fetch_live_weather(map_latitude, map_longitude)
+except Exception:
+    weather = {
+        "precipitation_mm_hr":  None,
+        "temperature_c":        None,
+        "humidity_pct":         None,
+        "wind_speed_kmh":       None,
+        "hourly_precipitation": [0.0] * 72,
+        "live": False,
+    }
 
 rng_seed    = location_seed(map_latitude, map_longitude)
 loc_rng     = np.random.default_rng(rng_seed)
